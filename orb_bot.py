@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""
+ORB Paper Bot - Beck's B_close_mid rules, live on an Alpaca PAPER account
+=========================================================================
+
+THE RULES (same as the backtest's B_close_mid):
+  1. Opening range = high/low of the 9:30-9:45 (New York) 15-min candle.
+  2. Each time a 15-min candle closes (10:00, 10:15, ... 11:30):
+       - close ABOVE the range high AND above VWAP -> BUY
+       - close BELOW the range low  AND below VWAP -> SELL SHORT
+  3. Stop   = middle of the range +/- $0.15
+     Target = 2R from the candle's close
+     Size   = $20 risk / (distance to stop), rounded down
+  4. One trade per symbol per day. No new entries after 11:30.
+  5. Any position still open at 3:55 PM gets closed.
+
+The entry, stop and target go in as ONE bracket order, so the stop and
+target are live at Alpaca even if your Mac goes to sleep. The bot only
+needs to be running at 3:55 to close leftovers (otherwise you can close
+them by hand in the Alpaca dashboard).
+
+SETUP (one time): same as the backtester
+  pip3 install alpaca-py pandas
+  export APCA_API_KEY_ID="PK..."        (paper keys only!)
+  export APCA_API_SECRET_KEY="..."
+
+RUN each trading morning, any time before 9:45 Eastern:
+  caffeinate -i python3 orb_bot.py
+  ("caffeinate -i" keeps your Mac awake while it runs.)
+
+  python3 orb_bot.py --dry-run          # watch signals, place no orders
+  python3 orb_bot.py --symbols SPY      # just SPY
+
+Leave the Terminal window open. Press Ctrl+C to stop it.
+Every decision is written to orb_live_log.csv in the same folder.
+"""
+
+import argparse
+import csv
+import math
+import os
+import sys
+import time as _time
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+# ---------------------------------------------------------------- settings
+RISK_DOLLARS = 20.0     # $ lost if the stop is hit
+RR = 2.0                # target = 2R
+STOP_BUFFER = 0.15      # stop this far past the middle of the range
+CUTOFF = time(11, 30)   # last 15-min close that can trigger an entry
+FLATTEN_AT = time(15, 55)
+MAX_NOTIONAL = 0        # cap $ per trade (0 = no cap, same as backtest)
+DATA_DELAY_SEC = 20     # wait this long after each 15-min close for data
+LOG_FILE = "orb_live_log.csv"
+NY = ZoneInfo("America/New_York")
+
+
+# --------------------------------------------------------------- helpers
+def now_ny():
+    return datetime.now(NY)
+
+
+def log(event, symbol="", **fields):
+    row = {"time": now_ny().strftime("%Y-%m-%d %H:%M:%S"), "event": event,
+           "symbol": symbol, **fields}
+    print(" | ".join(f"{k}={v}" for k, v in row.items() if v != ""))
+    new = not os.path.exists(LOG_FILE)
+    keys = ["time", "event", "symbol", "side", "close", "vwap", "or_high", "or_low",
+            "entry", "stop", "target", "shares", "fill", "order_id", "note"]
+    with open(LOG_FILE, "a", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=keys, extrasaction="ignore")
+        if new:
+            w.writeheader()
+        w.writerow(row)
+
+
+def build_bars(minutes):
+    """1-min bars (NY time, today, regular hours) -> 15-min bars with VWAP."""
+    d = minutes.between_time("09:30", "15:59").copy()
+    if d.empty or d.index[0].time() != time(9, 30):
+        return None
+    tp = (d["high"] + d["low"] + d["close"]) / 3
+    cum_v = d["volume"].cumsum().replace(0, float("nan"))
+    d["vwap"] = ((tp * d["volume"]).cumsum() / cum_v).ffill().fillna(d["close"])
+    b = d.resample("15min", label="left", closed="left").agg(
+        {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
+    ).dropna()
+    b["vwap"] = d["vwap"].resample("15min", label="left", closed="left").last()
+    b["end"] = b.index + pd.Timedelta(minutes=15)
+    return b
+
+
+def check_signal(bars, bar_end):
+    """Look at the 15-min bar that ended at bar_end. Returns a plan or None."""
+    if bars is None or len(bars) < 2:
+        return None, "no data yet"
+    orh, orl = bars.iloc[0]["high"], bars.iloc[0]["low"]
+    mid = (orh + orl) / 2
+    row = bars[bars["end"] == bar_end]
+    if row.empty:
+        return None, "bar missing"
+    bar = row.iloc[0]
+    c, v = float(bar["close"]), float(bar["vwap"])
+    base = {"close": round(c, 2), "vwap": round(v, 2),
+            "or_high": round(orh, 2), "or_low": round(orl, 2)}
+
+    if c > orh and c > v:
+        side, stop = "long", mid - STOP_BUFFER
+    elif c < orl and c < v:
+        side, stop = "short", mid + STOP_BUFFER
+    else:
+        why = ("inside range" if orl <= c <= orh else "breakout but VWAP disagrees")
+        return None, {**base, "note": why}
+
+    risk = abs(c - stop)
+    shares = math.floor(RISK_DOLLARS / risk) if risk > 0 else 0
+    if MAX_NOTIONAL and shares * c > MAX_NOTIONAL:
+        shares = math.floor(MAX_NOTIONAL / c)
+    target = c + RR * risk if side == "long" else c - RR * risk
+    return {**base, "side": side, "entry": round(c, 2), "stop": round(stop, 2),
+            "target": round(target, 2), "shares": shares}, None
+
+
+# ---------------------------------------------------------------- alpaca
+def connect():
+    try:
+        from alpaca.trading.client import TradingClient
+        from alpaca.data.historical import StockHistoricalDataClient
+    except ImportError:
+        sys.exit("Missing package. Run:  pip3 install alpaca-py pandas")
+    key, secret = os.environ.get("APCA_API_KEY_ID"), os.environ.get("APCA_API_SECRET_KEY")
+    if not key or not secret:
+        sys.exit("Set APCA_API_KEY_ID and APCA_API_SECRET_KEY first (see top of file).")
+    trading = TradingClient(key, secret, paper=True)   # paper=True: never real money
+    data = StockHistoricalDataClient(key, secret)
+    return trading, data
+
+
+def get_minutes(data, symbol, day_start):
+    from alpaca.data.requests import StockBarsRequest
+    from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
+    from alpaca.data.enums import DataFeed
+    req = StockBarsRequest(symbol_or_symbols=symbol,
+                           timeframe=TimeFrame(1, TimeFrameUnit.Minute),
+                           start=day_start, feed=DataFeed.IEX)  # IEX = free live data
+    df = data.get_stock_bars(req).df
+    if df.empty:
+        return df
+    if isinstance(df.index, pd.MultiIndex):
+        df = df.xs(symbol, level=0)
+    df.index = pd.to_datetime(df.index, utc=True).tz_convert(NY)
+    return df[["open", "high", "low", "close", "volume"]]
+
+
+def place_bracket(trading, symbol, plan):
+    from alpaca.trading.requests import MarketOrderRequest, TakeProfitRequest, StopLossRequest
+    from alpaca.trading.enums import OrderSide, TimeInForce, OrderClass
+    order = trading.submit_order(MarketOrderRequest(
+        symbol=symbol,
+        qty=plan["shares"],
+        side=OrderSide.BUY if plan["side"] == "long" else OrderSide.SELL,
+        time_in_force=TimeInForce.DAY,
+        order_class=OrderClass.BRACKET,
+        take_profit=TakeProfitRequest(limit_price=plan["target"]),
+        stop_loss=StopLossRequest(stop_price=plan["stop"]),
+    ))
+    _time.sleep(3)
+    o = trading.get_order_by_id(order.id)
+    return str(order.id), (float(o.filled_avg_price) if o.filled_avg_price else "")
+
+
+def flatten(trading, symbols):
+    from alpaca.trading.requests import GetOrdersRequest
+    from alpaca.trading.enums import QueryOrderStatus
+    open_orders = trading.get_orders(GetOrdersRequest(status=QueryOrderStatus.OPEN,
+                                                      symbols=list(symbols)))
+    for o in open_orders:
+        trading.cancel_order_by_id(o.id)
+    for p in trading.get_all_positions():
+        if p.symbol in symbols:
+            trading.close_position(p.symbol)
+            log("closed_at_end", p.symbol, note=f"qty {p.qty}, unrealized ${p.unrealized_pl}")
+
+
+# ------------------------------------------------------------------ main
+def sleep_until(t):
+    while True:
+        secs = (t - now_ny()).total_seconds()
+        if secs <= 0:
+            return
+        _time.sleep(min(secs, 30))
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Run Beck's ORB rules on Alpaca paper.")
+    ap.add_argument("--symbols", nargs="+", default=["SPY", "QQQ"])
+    ap.add_argument("--dry-run", action="store_true", help="show signals, place no orders")
+    ap.add_argument("--no-wait", action="store_true",
+                    help="exit after the entry window instead of waiting to close at 3:55")
+    ap.add_argument("--flatten-only", action="store_true",
+                    help="just close any open positions in these symbols (3:40-4:00 PM ET only)")
+    args = ap.parse_args()
+
+    trading, data = connect()
+
+    if args.flatten_only:
+        t = now_ny().time()
+        if not (time(15, 40) <= t < time(16, 0)) or not trading.get_clock().is_open:
+            print(f"Not flatten time ({t:%H:%M} ET) or market closed - nothing to do.")
+            return
+        flatten(trading, set(args.symbols))
+        log("flatten_check", note=f"paper equity ${float(trading.get_account().equity):,.2f}")
+        return
+
+    acct = trading.get_account()
+    clock = trading.get_clock()
+    today = now_ny().date()
+    if clock.next_open.astimezone(NY).date() != today and not clock.is_open:
+        print("Market isn't open today. Run it on the next trading morning.")
+        return
+
+    print(f"ORB paper bot | {', '.join(args.symbols)} | paper equity ${float(acct.equity):,.2f}"
+          f" | {'DRY RUN - no orders' if args.dry_run else 'placing PAPER orders'}")
+    day_start = datetime.combine(today, time(9, 30), NY)
+    checks = [datetime.combine(today, time(10, 0), NY) + timedelta(minutes=15 * i)
+              for i in range(7)]                      # 10:00 ... 11:30
+    traded = set()
+
+    for bar_end in checks:
+        if now_ny() > bar_end + timedelta(minutes=14):
+            continue                                  # started late, skip old bars
+        print(f"waiting for the {bar_end:%H:%M} close...")
+        sleep_until(bar_end + timedelta(seconds=DATA_DELAY_SEC))
+        for sym in args.symbols:
+            if sym in traded:
+                continue
+            try:
+                bars = build_bars(get_minutes(data, sym, day_start))
+                plan, info = check_signal(bars, bar_end)
+            except Exception as e:  # noqa: BLE001
+                log("error", sym, note=str(e)[:200])
+                continue
+            if plan is None:
+                log("no_trade", sym, **(info if isinstance(info, dict) else {"note": info}))
+                continue
+            if plan["shares"] < 1:
+                log("skip", sym, **plan, note="risk too big for 1 share")
+                traded.add(sym)
+                continue
+            if args.dry_run:
+                log("SIGNAL_dry_run", sym, **plan)
+            else:
+                try:
+                    oid, fill = place_bracket(trading, sym, plan)
+                    log("ENTERED", sym, **plan, fill=fill, order_id=oid)
+                except Exception as e:  # noqa: BLE001
+                    log("order_failed", sym, **plan, note=str(e)[:200])
+            traded.add(sym)
+        if len(traded) == len(args.symbols):
+            break
+
+    if not traded or args.dry_run or args.no_wait:
+        log("done", note="no more entries today")
+        return
+    print("Entries done. Stop/target orders are live at Alpaca. "
+          "Waiting to close anything left at 3:55 PM ET (keep this window open).")
+    sleep_until(datetime.combine(today, FLATTEN_AT, NY))
+    flatten(trading, traded)
+    log("done", note=f"paper equity ${float(trading.get_account().equity):,.2f}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nStopped. Any open bracket orders are still live in your Alpaca paper account.")
