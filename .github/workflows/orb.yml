@@ -1,13 +1,22 @@
 name: ORB paper bot
 
 on:
-  schedule:
-    - cron: "30 13 * * 1-5"      # entries: 8:30 AM ET in winter, 9:30 AM ET in summer
-    - cron: "50 19,20 * * 1-5"   # close leftovers (only acts 3:40-4:00 PM ET)
-  workflow_dispatch:             # "Run workflow" button = safe dry-run test
+  # No GitHub schedule: GitHub's own timer runs late or skips days.
+  # cron-job.org starts this at exact times instead (see the setup notes).
+  workflow_dispatch:             # started by cron-job.org (exact times) or the Run workflow button
+    inputs:
+      mode:
+        description: "live = trade this morning, flatten = close leftovers, dry = test only"
+        default: dry
+        type: choice
+        options: [dry, live, flatten]
 
 permissions:
   contents: write                # lets the bot save its log back to the repo
+
+concurrency:
+  group: orb-bot                 # one run at a time; extra runs wait their turn
+  cancel-in-progress: false
 
 jobs:
   run:
@@ -27,12 +36,13 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            python orb_bot.py --dry-run --no-wait
-          elif [ "${{ github.event.schedule }}" = "30 13 * * 1-5" ]; then
+          MODE="${{ github.event.inputs.mode }}"
+          if [ "$MODE" = "live" ]; then
             python orb_bot.py --no-wait
-          else
+          elif [ "$MODE" = "flatten" ]; then
             python orb_bot.py --flatten-only
+          else
+            python orb_bot.py --dry-run --no-wait
           fi
 
       - name: Save the log
