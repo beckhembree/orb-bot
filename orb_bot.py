@@ -172,6 +172,31 @@ def place_bracket(trading, symbol, plan):
     return str(order.id), (float(o.filled_avg_price) if o.filled_avg_price else "")
 
 
+def first_signal(bars, upto_end):
+    """Find the FIRST 15-min bar (ending at or before upto_end) that triggers,
+    exactly like the backtest. Returns (plan, bar_end) or (None, last_info)."""
+    info = "no data yet"
+    if bars is None:
+        return None, info
+    for end in bars["end"].iloc[1:]:
+        if end > upto_end or end.time() > CUTOFF:
+            break
+        plan, info = check_signal(bars, end)
+        if plan is not None:
+            return plan, end
+    return None, info
+
+
+def traded_today(trading, symbol, day_start):
+    """Safety net: True if this account already has an order in `symbol` today
+    (stops a second copy of the bot from doubling up)."""
+    from alpaca.trading.requests import GetOrdersRequest
+    from alpaca.trading.enums import QueryOrderStatus
+    orders = trading.get_orders(GetOrdersRequest(status=QueryOrderStatus.ALL,
+                                                 after=day_start, symbols=[symbol]))
+    return len(orders) > 0
+
+
 def flatten(trading, symbols):
     from alpaca.trading.requests import GetOrdersRequest
     from alpaca.trading.enums import QueryOrderStatus
@@ -198,14 +223,29 @@ def main():
     ap = argparse.ArgumentParser(description="Run Beck's ORB rules on Alpaca paper.")
     ap.add_argument("--symbols", nargs="+", default=["SPY", "QQQ"])
     ap.add_argument("--dry-run", action="store_true", help="show signals, place no orders")
+    ap.add_argument("--no-wait", action="store_true",
+                    help="exit after the entry window instead of waiting to close at 3:55")
+    ap.add_argument("--flatten-only", action="store_true",
+                    help="just close any open positions in these symbols (3:40-4:00 PM ET only)")
     args = ap.parse_args()
 
     trading, data = connect()
+
+    if args.flatten_only:
+        t = now_ny().time()
+        if not (time(15, 40) <= t < time(16, 0)) or not trading.get_clock().is_open:
+            print(f"Not flatten time ({t:%H:%M} ET) or market closed - nothing to do.")
+            return
+        flatten(trading, set(args.symbols))
+        log("flatten_check", note=f"paper equity ${float(trading.get_account().equity):,.2f}")
+        return
+
     acct = trading.get_account()
     clock = trading.get_clock()
     today = now_ny().date()
     if clock.next_open.astimezone(NY).date() != today and not clock.is_open:
-        sys.exit("Market isn't open today. Run it on the next trading morning.")
+        print("Market isn't open today. Run it on the next trading morning.")
+        return
 
     print(f"ORB paper bot | {', '.join(args.symbols)} | paper equity ${float(acct.equity):,.2f}"
           f" | {'DRY RUN - no orders' if args.dry_run else 'placing PAPER orders'}")
@@ -213,23 +253,33 @@ def main():
     checks = [datetime.combine(today, time(10, 0), NY) + timedelta(minutes=15 * i)
               for i in range(7)]                      # 10:00 ... 11:30
     traded = set()
+    entered = set()   # symbols with a real order placed today
 
     for bar_end in checks:
-        if now_ny() > bar_end + timedelta(minutes=14):
-            continue                                  # started late, skip old bars
+        if now_ny() > bar_end + timedelta(minutes=3):
+            continue        # more than 3 min late: too late to enter at that close, skip it (first_signal still spots missed ones)
         print(f"waiting for the {bar_end:%H:%M} close...")
         sleep_until(bar_end + timedelta(seconds=DATA_DELAY_SEC))
         for sym in args.symbols:
             if sym in traded:
                 continue
             try:
+                if not args.dry_run and traded_today(trading, sym, day_start):
+                    log("skip", sym, note="already has an order today")
+                    traded.add(sym)
+                    continue
                 bars = build_bars(get_minutes(data, sym, day_start))
-                plan, info = check_signal(bars, bar_end)
+                plan, info = first_signal(bars, bar_end)
             except Exception as e:  # noqa: BLE001
                 log("error", sym, note=str(e)[:200])
                 continue
             if plan is None:
                 log("no_trade", sym, **(info if isinstance(info, dict) else {"note": info}))
+                continue
+            if info != bar_end:
+                # the first signal was on an earlier bar we missed (bot started late)
+                log("missed", sym, **plan, note=f"signal was at {info:%H:%M}, bot started late")
+                traded.add(sym)
                 continue
             if plan["shares"] < 1:
                 log("skip", sym, **plan, note="risk too big for 1 share")
@@ -241,19 +291,25 @@ def main():
                 try:
                     oid, fill = place_bracket(trading, sym, plan)
                     log("ENTERED", sym, **plan, fill=fill, order_id=oid)
+                    entered.add(sym)
                 except Exception as e:  # noqa: BLE001
                     log("order_failed", sym, **plan, note=str(e)[:200])
             traded.add(sym)
         if len(traded) == len(args.symbols):
             break
 
-    if not traded or args.dry_run:
+    if not entered or args.dry_run or args.no_wait:
         log("done", note="no more entries today")
         return
     print("Entries done. Stop/target orders are live at Alpaca. "
           "Waiting to close anything left at 3:55 PM ET (keep this window open).")
     sleep_until(datetime.combine(today, FLATTEN_AT, NY))
-    flatten(trading, traded)
+    if not trading.get_clock().is_open:
+        # Mac was asleep and woke after the close: leave the stop/target in place
+        # instead of cancelling them and queueing a close for tomorrow's open.
+        log("missed_flatten", note="woke after the close - stop/target left in place; close it at the open")
+        return
+    flatten(trading, entered)
     log("done", note=f"paper equity ${float(trading.get_account().equity):,.2f}")
 
 
