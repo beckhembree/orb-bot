@@ -198,29 +198,14 @@ def main():
     ap = argparse.ArgumentParser(description="Run Beck's ORB rules on Alpaca paper.")
     ap.add_argument("--symbols", nargs="+", default=["SPY", "QQQ"])
     ap.add_argument("--dry-run", action="store_true", help="show signals, place no orders")
-    ap.add_argument("--no-wait", action="store_true",
-                    help="exit after the entry window instead of waiting to close at 3:55")
-    ap.add_argument("--flatten-only", action="store_true",
-                    help="just close any open positions in these symbols (3:40-4:00 PM ET only)")
     args = ap.parse_args()
 
     trading, data = connect()
-
-    if args.flatten_only:
-        t = now_ny().time()
-        if not (time(15, 40) <= t < time(16, 0)) or not trading.get_clock().is_open:
-            print(f"Not flatten time ({t:%H:%M} ET) or market closed - nothing to do.")
-            return
-        flatten(trading, set(args.symbols))
-        log("flatten_check", note=f"paper equity ${float(trading.get_account().equity):,.2f}")
-        return
-
     acct = trading.get_account()
     clock = trading.get_clock()
     today = now_ny().date()
     if clock.next_open.astimezone(NY).date() != today and not clock.is_open:
-        print("Market isn't open today. Run it on the next trading morning.")
-        return
+        sys.exit("Market isn't open today. Run it on the next trading morning.")
 
     print(f"ORB paper bot | {', '.join(args.symbols)} | paper equity ${float(acct.equity):,.2f}"
           f" | {'DRY RUN - no orders' if args.dry_run else 'placing PAPER orders'}")
@@ -262,7 +247,7 @@ def main():
         if len(traded) == len(args.symbols):
             break
 
-    if not traded or args.dry_run or args.no_wait:
+    if not traded or args.dry_run:
         log("done", note="no more entries today")
         return
     print("Entries done. Stop/target orders are live at Alpaca. "
