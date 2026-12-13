@@ -55,7 +55,7 @@ FLATTEN_AT = time(15, 55)
 MAX_NOTIONAL = 0        # cap $ per trade (0 = no cap, same as backtest)
 DATA_DELAY_SEC = 20     # wait this long after each 15-min close for data
 ENTRY_LIMIT = 0.05      # entry = LIMIT order at the candle close + 5c (long) / - 5c (short)
-ENTRY_WAIT_SEC = 300    # if not filled within 5 min of the close, cancel and skip the day
+ENTRY_WAIT_SEC = 300    # if not filled within 5 min of the close, switch to a market order (never skip)
 LOG_FILE = "orb_live_log.csv"
 NY = ZoneInfo("America/New_York")
 
@@ -159,8 +159,9 @@ def get_minutes(data, symbol, day_start):
 
 def place_bracket(trading, symbol, plan):
     """Entry is a LIMIT order a few cents past the candle close, so a fast pop right
-    after the close can't fill us far away (7-year test: +305R vs +221R with market
-    orders). Stop and target ride along as one bracket order."""
+    after the close usually gets a pullback fill instead of a bad one. If it hasn't
+    filled after 5 min, wait_for_fills switches to a market order (7-year test:
+    +306R vs +221R for market orders, and no trades skipped)."""
     from alpaca.trading.requests import LimitOrderRequest, TakeProfitRequest, StopLossRequest
     from alpaca.trading.enums import OrderSide, TimeInForce, OrderClass
     long = plan["side"] == "long"
@@ -176,6 +177,21 @@ def place_bracket(trading, symbol, plan):
         stop_loss=StopLossRequest(stop_price=plan["stop"]),
     ))
     return str(order.id), limit
+
+
+def place_market_bracket(trading, symbol, plan):
+    from alpaca.trading.requests import MarketOrderRequest, TakeProfitRequest, StopLossRequest
+    from alpaca.trading.enums import OrderSide, TimeInForce, OrderClass
+    order = trading.submit_order(MarketOrderRequest(
+        symbol=symbol, qty=plan["shares"],
+        side=OrderSide.BUY if plan["side"] == "long" else OrderSide.SELL,
+        time_in_force=TimeInForce.DAY, order_class=OrderClass.BRACKET,
+        take_profit=TakeProfitRequest(limit_price=plan["target"]),
+        stop_loss=StopLossRequest(stop_price=plan["stop"]),
+    ))
+    _time.sleep(3)
+    o = trading.get_order_by_id(order.id)
+    return str(order.id), (float(o.filled_avg_price) if o.filled_avg_price else "")
 
 
 def wait_for_fills(trading, pending, deadline):
@@ -205,8 +221,16 @@ def wait_for_fills(trading, pending, deadline):
                         fill=float(o.filled_avg_price), order_id=oid, note=f"partial fill, limit {limit}")
                     got.add(sym)
                 else:
-                    log("no_fill", sym, **plan, order_id=oid,
-                        note=f"price ran past {limit} and didn't come back in 5 min - skipped")
+                    # 7-year test: chasing with a market order here beats skipping
+                    # (runaway breakouts are often winners). Never miss the trade.
+                    try:
+                        oid2, fill = place_market_bracket(trading, sym, plan)
+                        log("ENTERED", sym, **plan, fill=fill, order_id=oid2,
+                            note=f"limit {limit} didn't fill in 5 min - entered at market")
+                        got.add(sym)
+                    except Exception as e:  # noqa: BLE001  (e.g. price already past the target)
+                        log("no_fill", sym, **plan, order_id=oid,
+                            note=f"limit {limit} unfilled, market fallback refused: {str(e)[:120]}")
             break
         _time.sleep(5)
     return got
