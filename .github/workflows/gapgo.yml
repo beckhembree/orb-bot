@@ -1,0 +1,51 @@
+name: Gap and Go paper bot
+
+on:
+  # Started by cron-job.org at exact times (no GitHub schedule - it runs late).
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "live = trade this morning, flatten = close leftovers, dry = test only"
+        default: dry
+        type: choice
+        options: [dry, live, flatten]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gapgo-bot              # separate from the ORB bot, so they never wait on each other
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install alpaca-py pandas
+      - name: Run the bot
+        env:
+          APCA_API_KEY_ID: ${{ secrets.GAP_APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.GAP_APCA_API_SECRET_KEY }}
+        run: |
+          MODE="${{ github.event.inputs.mode }}"
+          if [ "$MODE" = "live" ]; then
+            python gapgo_bot.py
+          elif [ "$MODE" = "flatten" ]; then
+            python gapgo_bot.py --flatten-only
+          else
+            python gapgo_bot.py --dry-run
+          fi
+      - name: Save the log
+        if: always()
+        run: |
+          git config user.name "gapgo-bot"
+          git config user.email "gapgo-bot@users.noreply.github.com"
+          git add gapgo_live_log.csv 2>/dev/null || true
+          git commit -m "gapgo log $(date -u +%F)" || true
+          git pull --rebase || true
+          git push || true
