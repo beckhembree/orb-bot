@@ -54,6 +54,8 @@ CUTOFF = time(11, 30)   # last 15-min close that can trigger an entry
 FLATTEN_AT = time(15, 55)
 MAX_NOTIONAL = 0        # cap $ per trade (0 = no cap, same as backtest)
 DATA_DELAY_SEC = 20     # wait this long after each 15-min close for data
+ENTRY_LIMIT = 0.05      # entry = LIMIT order at the candle close + 5c (long) / - 5c (short)
+ENTRY_WAIT_SEC = 300    # if not filled within 5 min of the close, cancel and skip the day
 LOG_FILE = "orb_live_log.csv"
 NY = ZoneInfo("America/New_York")
 
@@ -156,20 +158,58 @@ def get_minutes(data, symbol, day_start):
 
 
 def place_bracket(trading, symbol, plan):
-    from alpaca.trading.requests import MarketOrderRequest, TakeProfitRequest, StopLossRequest
+    """Entry is a LIMIT order a few cents past the candle close, so a fast pop right
+    after the close can't fill us far away (7-year test: +305R vs +221R with market
+    orders). Stop and target ride along as one bracket order."""
+    from alpaca.trading.requests import LimitOrderRequest, TakeProfitRequest, StopLossRequest
     from alpaca.trading.enums import OrderSide, TimeInForce, OrderClass
-    order = trading.submit_order(MarketOrderRequest(
+    long = plan["side"] == "long"
+    limit = round(plan["entry"] + (ENTRY_LIMIT if long else -ENTRY_LIMIT), 2)
+    order = trading.submit_order(LimitOrderRequest(
         symbol=symbol,
         qty=plan["shares"],
-        side=OrderSide.BUY if plan["side"] == "long" else OrderSide.SELL,
+        side=OrderSide.BUY if long else OrderSide.SELL,
+        limit_price=limit,
         time_in_force=TimeInForce.DAY,
         order_class=OrderClass.BRACKET,
         take_profit=TakeProfitRequest(limit_price=plan["target"]),
         stop_loss=StopLossRequest(stop_price=plan["stop"]),
     ))
-    _time.sleep(3)
-    o = trading.get_order_by_id(order.id)
-    return str(order.id), (float(o.filled_avg_price) if o.filled_avg_price else "")
+    return str(order.id), limit
+
+
+def wait_for_fills(trading, pending, deadline):
+    """pending: {symbol: (order_id, plan, limit)}. Polls until each entry fills or the
+    deadline passes; unfilled entries are cancelled. Returns symbols that got in."""
+    got = set()
+    while pending:
+        for sym, (oid, plan, limit) in list(pending.items()):
+            o = trading.get_order_by_id(oid)
+            if float(o.filled_qty or 0) >= float(plan["shares"]):
+                log("ENTERED", sym, **plan, fill=float(o.filled_avg_price), order_id=oid,
+                    note=f"limit {limit}")
+                got.add(sym); del pending[sym]
+        if not pending:
+            break
+        if now_ny() >= deadline:
+            for sym, (oid, plan, limit) in list(pending.items()):
+                try:
+                    trading.cancel_order_by_id(oid)
+                except Exception:  # noqa: BLE001
+                    pass
+                _time.sleep(2)
+                o = trading.get_order_by_id(oid)
+                filled = float(o.filled_qty or 0)
+                if filled > 0:   # partly filled: keep what we got (stop/target cover it)
+                    log("ENTERED", sym, **{**plan, "shares": int(filled)},
+                        fill=float(o.filled_avg_price), order_id=oid, note=f"partial fill, limit {limit}")
+                    got.add(sym)
+                else:
+                    log("no_fill", sym, **plan, order_id=oid,
+                        note=f"price ran past {limit} and didn't come back in 5 min - skipped")
+            break
+        _time.sleep(5)
+    return got
 
 
 def first_signal(bars, upto_end):
@@ -254,6 +294,7 @@ def main():
               for i in range(7)]                      # 10:00 ... 11:30
     traded = set()
     entered = set()   # symbols with a real order placed today
+    pending = {}      # entry orders waiting to fill
 
     for bar_end in checks:
         if now_ny() > bar_end + timedelta(minutes=3):
@@ -289,12 +330,15 @@ def main():
                 log("SIGNAL_dry_run", sym, **plan)
             else:
                 try:
-                    oid, fill = place_bracket(trading, sym, plan)
-                    log("ENTERED", sym, **plan, fill=fill, order_id=oid)
-                    entered.add(sym)
+                    oid, limit = place_bracket(trading, sym, plan)
+                    pending[sym] = (oid, plan, limit)
                 except Exception as e:  # noqa: BLE001
                     log("order_failed", sym, **plan, note=str(e)[:200])
             traded.add(sym)
+        if pending:
+            entered |= wait_for_fills(trading, pending,
+                                      bar_end + timedelta(seconds=ENTRY_WAIT_SEC))
+            pending = {}
         if len(traded) == len(args.symbols):
             break
 

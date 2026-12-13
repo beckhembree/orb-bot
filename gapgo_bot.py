@@ -94,6 +94,7 @@ def main():
           f"{'DRY RUN' if args.dry_run else 'placing PAPER orders'} | waiting for the 9:45 close...")
     ob.sleep_until(signal_time + timedelta(seconds=ob.DATA_DELAY_SEC))
     day_start = datetime.combine(today, time(9, 30), ob.NY)
+    pending = {}
     for sym in args.symbols:
         try:
             if not args.dry_run and ob.traded_today(trading, sym, day_start):
@@ -110,10 +111,12 @@ def main():
         if args.dry_run:
             ob.log("SIGNAL_dry_run", sym, **plan); continue
         try:
-            oid, fill = ob.place_bracket(trading, sym, plan)
-            ob.log("ENTERED", sym, **plan, fill=fill, order_id=oid)
+            oid, limit = ob.place_bracket(trading, sym, plan)   # limit entry, close +/- 5c
+            pending[sym] = (oid, plan, limit)
         except Exception as e:  # noqa: BLE001
             ob.log("order_failed", sym, **plan, note=str(e)[:200])
+    if pending:
+        ob.wait_for_fills(trading, pending, signal_time + timedelta(seconds=ob.ENTRY_WAIT_SEC))
     ob.log("done", note="entries done; stop/target live at Alpaca, close job handles leftovers")
 
 
