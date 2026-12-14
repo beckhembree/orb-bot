@@ -14,3 +14,4 @@ time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,o
 2026-12-14 11:30:20,no_trade,SPY,,707.43,709.43,710.8,706.79,,,,,,,inside range
 2026-12-14 11:30:21,no_trade,QQQ,,644.55,647.26,649.15,641.14,,,,,,,inside range
 2026-12-14 11:30:21,done,,,,,,,,,,,,,no more entries today
+2026-12-14 15:50:30,flatten_check,,,,,,,,,,,,,"paper equity $100,051.60"
