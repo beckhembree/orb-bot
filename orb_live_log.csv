@@ -1,0 +1,16 @@
+time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,order_id,note
+2026-12-14 10:00:20,no_trade,SPY,,709.47,709.83,710.8,706.79,,,,,,,inside range
+2026-12-14 10:00:21,no_trade,QQQ,,647.01,647.63,649.15,641.14,,,,,,,inside range
+2026-12-14 10:15:20,no_trade,SPY,,709.5,709.91,710.8,706.79,,,,,,,inside range
+2026-12-14 10:15:21,no_trade,QQQ,,647.04,647.74,649.15,641.14,,,,,,,inside range
+2026-12-14 10:30:21,no_trade,SPY,,710.13,709.97,710.8,706.79,,,,,,,inside range
+2026-12-14 10:30:21,no_trade,QQQ,,647.85,647.8,649.15,641.14,,,,,,,inside range
+2026-12-14 10:45:20,no_trade,SPY,,709.47,709.91,710.8,706.79,,,,,,,inside range
+2026-12-14 10:45:20,no_trade,QQQ,,647.22,647.72,649.15,641.14,,,,,,,inside range
+2026-12-14 11:00:21,no_trade,SPY,,708.28,709.72,710.8,706.79,,,,,,,inside range
+2026-12-14 11:00:21,no_trade,QQQ,,645.5,647.61,649.15,641.14,,,,,,,inside range
+2026-12-14 11:15:20,no_trade,SPY,,708.55,709.57,710.8,706.79,,,,,,,inside range
+2026-12-14 11:15:21,no_trade,QQQ,,645.42,647.51,649.15,641.14,,,,,,,inside range
+2026-12-14 11:30:20,no_trade,SPY,,707.43,709.43,710.8,706.79,,,,,,,inside range
+2026-12-14 11:30:21,no_trade,QQQ,,644.55,647.26,649.15,641.14,,,,,,,inside range
+2026-12-14 11:30:21,done,,,,,,,,,,,,,no more entries today
