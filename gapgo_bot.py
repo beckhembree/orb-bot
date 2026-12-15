@@ -114,7 +114,7 @@ def main():
             oid, limit = ob.place_bracket(trading, sym, plan)   # limit entry, close +/- 5c
             pending[sym] = (oid, plan, limit)
         except Exception as e:  # noqa: BLE001
-            ob.log("order_failed", sym, **plan, note=str(e)[:200])
+            ob.log("order_failed", sym, **ob._p(plan), note=str(e)[:200])
     if pending:
         ob.wait_for_fills(trading, pending, signal_time + timedelta(seconds=ob.ENTRY_WAIT_SEC))
     ob.log("done", note="entries done; stop/target live at Alpaca, close job handles leftovers")
