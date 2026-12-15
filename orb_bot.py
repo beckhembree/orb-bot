@@ -194,6 +194,11 @@ def place_market_bracket(trading, symbol, plan):
     return str(order.id), (float(o.filled_avg_price) if o.filled_avg_price else "")
 
 
+def _p(plan):
+    """plan without its own note, so a log call can add a note of its own."""
+    return {k: v for k, v in plan.items() if k != "note"}
+
+
 def wait_for_fills(trading, pending, deadline):
     """pending: {symbol: (order_id, plan, limit)}. Polls until each entry fills or the
     deadline passes; unfilled entries are cancelled. Returns symbols that got in."""
@@ -202,7 +207,7 @@ def wait_for_fills(trading, pending, deadline):
         for sym, (oid, plan, limit) in list(pending.items()):
             o = trading.get_order_by_id(oid)
             if float(o.filled_qty or 0) >= float(plan["shares"]):
-                log("ENTERED", sym, **plan, fill=float(o.filled_avg_price), order_id=oid,
+                log("ENTERED", sym, **_p(plan), fill=float(o.filled_avg_price), order_id=oid,
                     note=f"limit {limit}")
                 got.add(sym); del pending[sym]
         if not pending:
@@ -217,7 +222,7 @@ def wait_for_fills(trading, pending, deadline):
                 o = trading.get_order_by_id(oid)
                 filled = float(o.filled_qty or 0)
                 if filled > 0:   # partly filled: keep what we got (stop/target cover it)
-                    log("ENTERED", sym, **{**plan, "shares": int(filled)},
+                    log("ENTERED", sym, **_p({**plan, "shares": int(filled)}),
                         fill=float(o.filled_avg_price), order_id=oid, note=f"partial fill, limit {limit}")
                     got.add(sym)
                 else:
@@ -225,11 +230,11 @@ def wait_for_fills(trading, pending, deadline):
                     # (runaway breakouts are often winners). Never miss the trade.
                     try:
                         oid2, fill = place_market_bracket(trading, sym, plan)
-                        log("ENTERED", sym, **plan, fill=fill, order_id=oid2,
+                        log("ENTERED", sym, **_p(plan), fill=fill, order_id=oid2,
                             note=f"limit {limit} didn't fill in 5 min - entered at market")
                         got.add(sym)
                     except Exception as e:  # noqa: BLE001  (e.g. price already past the target)
-                        log("no_fill", sym, **plan, order_id=oid,
+                        log("no_fill", sym, **_p(plan), order_id=oid,
                             note=f"limit {limit} unfilled, market fallback refused: {str(e)[:120]}")
             break
         _time.sleep(5)
@@ -343,11 +348,11 @@ def main():
                 continue
             if info != bar_end:
                 # the first signal was on an earlier bar we missed (bot started late)
-                log("missed", sym, **plan, note=f"signal was at {info:%H:%M}, bot started late")
+                log("missed", sym, **_p(plan), note=f"signal was at {info:%H:%M}, bot started late")
                 traded.add(sym)
                 continue
             if plan["shares"] < 1:
-                log("skip", sym, **plan, note="risk too big for 1 share")
+                log("skip", sym, **_p(plan), note="risk too big for 1 share")
                 traded.add(sym)
                 continue
             if args.dry_run:
@@ -357,7 +362,7 @@ def main():
                     oid, limit = place_bracket(trading, sym, plan)
                     pending[sym] = (oid, plan, limit)
                 except Exception as e:  # noqa: BLE001
-                    log("order_failed", sym, **plan, note=str(e)[:200])
+                    log("order_failed", sym, **_p(plan), note=str(e)[:200])
             traded.add(sym)
         if pending:
             entered |= wait_for_fills(trading, pending,
