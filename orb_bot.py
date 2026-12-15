@@ -272,11 +272,24 @@ def flatten(trading, symbols):
     open_orders = trading.get_orders(GetOrdersRequest(status=QueryOrderStatus.OPEN,
                                                       symbols=list(symbols)))
     for o in open_orders:
-        trading.cancel_order_by_id(o.id)
+        try:
+            trading.cancel_order_by_id(o.id)
+        except Exception:  # noqa: BLE001  (already filled/cancelled)
+            pass
+    # Cancels take a moment at Alpaca; until they finish the shares are still
+    # "held for orders" and close_position is refused. Retry for up to ~30 s.
     for p in trading.get_all_positions():
-        if p.symbol in symbols:
-            trading.close_position(p.symbol)
-            log("closed_at_end", p.symbol, note=f"qty {p.qty}, unrealized ${p.unrealized_pl}")
+        if p.symbol not in symbols:
+            continue
+        for attempt in range(15):
+            try:
+                trading.close_position(p.symbol)
+                log("closed_at_end", p.symbol, note=f"qty {p.qty}, unrealized ${p.unrealized_pl}")
+                break
+            except Exception as e:  # noqa: BLE001
+                if attempt == 14:
+                    log("close_failed", p.symbol, note=str(e)[:200])
+                _time.sleep(2)
 
 
 # ------------------------------------------------------------------ main
