@@ -53,6 +53,17 @@ STOP_BUFFER = 0.15      # stop this far past the middle of the range
 CUTOFF = time(11, 30)   # last 15-min close that can trigger an entry
 FLATTEN_AT = time(15, 55)
 MAX_NOTIONAL = 0        # cap $ per trade (0 = no cap, same as backtest)
+MAX_RISK = 25.0         # rounding up never risks more than this per trade
+
+
+def size_shares(risk):
+    """Round shares to the NEAREST whole share (not down), but never risk more than MAX_RISK."""
+    if risk <= 0:
+        return 0
+    n = round(RISK_DOLLARS / risk)
+    while n > 0 and n * risk > MAX_RISK:
+        n -= 1
+    return n
 DATA_DELAY_SEC = 20     # wait this long after each 15-min close for data
 ENTRY_LIMIT = 0.05      # entry = LIMIT order at the candle close + 5c (long) / - 5c (short)
 ENTRY_WAIT_SEC = 300    # if not filled within 5 min of the close, switch to a market order (never skip)
@@ -118,7 +129,7 @@ def check_signal(bars, bar_end):
         return None, {**base, "note": why}
 
     risk = abs(c - stop)
-    shares = math.floor(RISK_DOLLARS / risk) if risk > 0 else 0
+    shares = size_shares(risk)
     if MAX_NOTIONAL and shares * c > MAX_NOTIONAL:
         shares = math.floor(MAX_NOTIONAL / c)
     target = c + RR * risk if side == "long" else c - RR * risk
