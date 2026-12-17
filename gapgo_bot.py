@@ -60,7 +60,7 @@ def gap_plan(minutes, today):
         return None, {**base, "note": base["note"] + " - stop too tight"}
     target = c + RR * risk if side == "long" else c - RR * risk
     return {**base, "side": side, "entry": round(c, 2), "stop": round(stop, 2),
-            "target": round(target, 2), "shares": math.floor(ob.RISK_DOLLARS / risk)}, None
+            "target": round(target, 2), "shares": ob.size_shares(risk)}, None
 
 
 def main():
