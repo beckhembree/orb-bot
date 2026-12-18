@@ -28,3 +28,8 @@ time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,o
 2026-12-17 15:54:17,closed_at_end,QQQ,,,,,,,,,,,,"qty 3, unrealized $25.89"
 2026-12-17 15:54:17,closed_at_end,SPY,,,,,,,,,,,,"qty 4, unrealized $27.86"
 2026-12-17 15:54:18,flatten_check,,,,,,,,,,,,,"paper equity $100,125.14"
+2026-12-18 10:00:22,no_trade,QQQ,,666.17,666.36,667.78,663.33,,,,,,,inside range
+2026-12-18 10:01:07,ENTERED,SPY,long,718.13,717.54,718.05,714.71,718.13,716.23,721.93,11,718.15,da7127d0-c213-44ee-97ac-236a03d4c7cc,limit 718.18
+2026-12-18 10:15:20,no_trade,QQQ,,666.35,666.2,667.78,663.33,,,,,,,inside range
+2026-12-18 10:30:53,ENTERED,QQQ,long,669.34,666.59,667.78,663.33,669.34,665.41,677.21,5,669.32,40885081-0f08-412b-a25a-d6cb40da5355,limit 669.39
+2026-12-18 10:30:53,done,,,,,,,,,,,,,no more entries today
