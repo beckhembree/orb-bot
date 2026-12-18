@@ -16,3 +16,4 @@ time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,o
 2026-12-18 09:45:20,no_trade,SPY,,718.05,,718.05,714.71,,,,,,,"gap -0.30% (prev close 719.07, open 716.89) - first candle went against the gap"
 2026-12-18 09:45:21,no_trade,QQQ,,667.68,,667.78,663.33,,,,,,,"gap -0.40% (prev close 667.54, open 664.86) - first candle went against the gap"
 2026-12-18 09:45:21,done,,,,,,,,,,,,,"entries done; stop/target live at Alpaca, close job handles leftovers"
+2026-12-18 15:54:28,flatten_check,,,,,,,,,,,,,"paper equity $100,050.85"
