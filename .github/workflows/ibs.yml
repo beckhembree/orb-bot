@@ -1,0 +1,48 @@
+name: IBS mean reversion paper bot
+
+on:
+  # Started by cron-job.org at 2:44 PM Central, Mon-Fri (bot waits until 3:47 PM ET to decide).
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "live = trade today, dry = show the decision only"
+        default: dry
+        type: choice
+        options: [dry, live]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ibs-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install alpaca-py pandas
+      - name: Run the bot
+        env:
+          APCA_API_KEY_ID: ${{ secrets.IBS_APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.IBS_APCA_API_SECRET_KEY }}
+        run: |
+          if [ "${{ github.event.inputs.mode }}" = "live" ]; then
+            python ibs_bot.py
+          else
+            python ibs_bot.py --dry-run
+          fi
+      - name: Save the log
+        if: always()
+        run: |
+          git config user.name "ibs-bot"
+          git config user.email "ibs-bot@users.noreply.github.com"
+          git add ibs_live_log.csv 2>/dev/null || true
+          git commit -m "ibs log $(date -u +%F)" || true
+          git pull --rebase || true
+          git push || true
