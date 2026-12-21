@@ -1,0 +1,2 @@
+time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,order_id,note
+2026-12-21 15:47:01,no_trade,SPY,,731.35,,733.45,728.35,,,,,,,IBS 0.59 | yday high 728.45 | IBS 0.59 - not weak enough
