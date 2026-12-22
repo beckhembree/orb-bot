@@ -1,0 +1,2 @@
+time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,order_id,note
+2026-12-22 12:56:21,exit_short_dry_run,QQQ,,665.11,666.83,676.53,662.94,,,,,,,check 12:56 ET | noise 0.94% | open 670.20 prevclose 669.26 | pos -8
