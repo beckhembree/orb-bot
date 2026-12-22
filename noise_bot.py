@@ -26,7 +26,9 @@ Optional phone alerts: set NTFY_TOPIC (install the free ntfy app, subscribe to t
 import argparse, os, json, urllib.request
 from datetime import datetime, time, timedelta
 import pandas as pd
+from zoneinfo import ZoneInfo
 import orb_bot as ob
+CT = ZoneInfo("America/Chicago")
 
 ob.LOG_FILE = "noise_live_log.csv"
 SYMBOL = "QQQ"
@@ -125,7 +127,7 @@ def main():
     if a.flatten or early:
         if not a.dry_run:
             ob.flatten(trading, [SYMBOL])
-        msg = "3:55 ET flatten" if a.flatten else "early-close day - flat, no trades"
+        msg = "2:55 CT flatten" if a.flatten else "early-close day - flat, no trades"
         ob.log("flatten", SYMBOL, note=msg); notify(f"Noise bot: {msg}. Close any MNQ noise position."); return
 
     if a.now:
@@ -164,7 +166,7 @@ def main():
     side_now = {1: "LONG", -1: "SHORT", 0: "FLAT"}[pos]
     if not acts:
         ob.log("hold" if pos else "no_trade", SYMBOL, **info)
-        notify(f"{check:%-I:%M} ET check: no change - stay {side_now}. QQQ {price:.2f}, bands {lb:.2f}-{ub:.2f}, VWAP {vwap:.2f}")
+        notify(f"{check.astimezone(CT):%-I:%M} CT check: no change - stay {side_now}. QQQ {price:.2f}, bands {lb:.2f}-{ub:.2f}, VWAP {vwap:.2f}")
         return
     lines = []
     for act in acts:
@@ -181,7 +183,7 @@ def main():
                 oid = market(trading, SHARES, s); ob.log(act, SYMBOL, side="long" if s == "buy" else "short", shares=SHARES, order_id=oid, **info)
             else:
                 ob.log(act + "_dry_run", SYMBOL, side="long" if s == "buy" else "short", **info)
-    notify(f"{check:%-I:%M} ET: " + " + ".join(lines) + f". QQQ {price:.2f}, bands {lb:.2f}-{ub:.2f}, VWAP {vwap:.2f}")
+    notify(f"{check.astimezone(CT):%-I:%M} CT: " + " + ".join(lines) + f". QQQ {price:.2f}, bands {lb:.2f}-{ub:.2f}, VWAP {vwap:.2f}")
 
 
 if __name__ == "__main__":
