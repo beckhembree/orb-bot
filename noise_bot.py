@@ -128,7 +128,11 @@ def main():
         if not a.dry_run:
             ob.flatten(trading, [SYMBOL])
         msg = "2:55 CT flatten" if a.flatten else "early-close day - flat, no trades"
-        ob.log("flatten", SYMBOL, note=msg); notify(f"Noise bot: {msg}. Close any MNQ noise position."); return
+        try:
+            eq = f" | paper equity ${float(trading.get_account().equity):,.2f}"
+        except Exception:  # noqa: BLE001
+            eq = ""
+        ob.log("flatten", SYMBOL, note=msg + eq); notify(f"Noise bot: {msg}. Close any MNQ noise position."); return
 
     if a.now:
         check = now.replace(second=0, microsecond=0)
