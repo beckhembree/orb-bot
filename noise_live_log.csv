@@ -4,3 +4,4 @@ time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,o
 2026-12-22 13:28:15,exit_short_dry_run,QQQ,,666.2,666.77,676.57,662.9,,,,,,,check 13:28 ET | noise 0.95% | open 670.20 prevclose 669.26 | pos -8
 2026-12-23 10:00:40,go_long,QQQ,long,672.73,670.35,671.86,662.7,,,,82,,80c75917-a2ff-41d2-b14c-3be80d06df35,check 10:00 ET | noise 0.58% | open 668.00 prevclose 666.54 | pos 0
 2026-12-23 11:00:43,exit_long,QQQ,,670.88,670.9,672.87,661.69,,,,82,,271dacb4-c78c-45de-b8ee-593d77ab108b,check 11:00 ET | noise 0.73% | open 668.00 prevclose 666.54 | pos 82
+2026-12-23 12:00:38,no_trade,QQQ,,671.92,671.16,672.71,661.85,,,,,,,check 12:00 ET | noise 0.70% | open 668.00 prevclose 666.54 | pos 0
