@@ -41,6 +41,7 @@ import math
 import os
 import sys
 import time as _time
+import urllib.request
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -72,6 +73,70 @@ NY = ZoneInfo("America/New_York")
 
 
 # --------------------------------------------------------------- helpers
+def notify(msg, title="ORB bot", high=False):
+    """Phone alert through ntfy (set NTFY_TOPIC). Never stops the bot if it fails."""
+    topic = os.environ.get("NTFY_TOPIC")
+    if not topic:
+        return
+    try:
+        req = urllib.request.Request(f"https://ntfy.sh/{topic}", data=msg.encode(), method="POST",
+                                     headers={"Title": title, "Priority": "high" if high else "default"})
+        urllib.request.urlopen(req, timeout=10)
+    except Exception as e:  # noqa: BLE001
+        print(f"  (alert failed: {str(e)[:80]})")
+
+
+# ------------------------------------------------- volume profile tag (Dec 26, 2026 test)
+# Backtest 2020-26: ORB trades whose path to 1R crossed a THIN part of the volume profile
+# (yesterday + today so far) made ~$19/trade on 1 MNQ in both periods; THICK ones lost.
+# The paper bot still takes every trade; the tag is logged and sent as an alert.
+VP_BUCKET = 0.0005      # bucket width = 0.05% of today's first price
+
+
+def prev_trading_day(trading, today):
+    from alpaca.trading.requests import GetCalendarRequest
+    cal = trading.get_calendar(GetCalendarRequest(start=today - timedelta(days=10),
+                                                  end=today - timedelta(days=1)))
+    return cal[-1].date
+
+
+def volume_tag(trading, data, sym, today, plan, upto):
+    """'thin' or 'thick': volume per bucket between entry and 1R in the trade's
+    direction, vs the median bucket of yesterday's + today's (before `upto`) profile."""
+    prev = prev_trading_day(trading, today)
+    start = datetime.combine(prev, time(9, 30), NY)
+    try:   # full-market (SIP) volume like the backtest; the free plan only serves it 15+ min old
+        from alpaca.data.requests import StockBarsRequest
+        from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
+        from alpaca.data.enums import DataFeed
+        df = data.get_stock_bars(StockBarsRequest(symbol_or_symbols=sym, timeframe=TimeFrame(1, TimeFrameUnit.Minute),
+                                                  start=start, end=upto - timedelta(minutes=16), feed=DataFeed.SIP)).df
+        if isinstance(df.index, pd.MultiIndex):
+            df = df.xs(sym, level=0)
+        df.index = pd.to_datetime(df.index, utc=True).tz_convert(NY)
+        m = df[["open", "high", "low", "close", "volume"]]
+        if m.empty or m.index[-1].date() != today:
+            raise RuntimeError("no SIP bars for today yet")
+    except Exception as e:  # noqa: BLE001
+        print(f"  (SIP history unavailable, using IEX: {str(e)[:80]})")
+        m = get_minutes(data, sym, start)
+    t = m.index.time
+    m = m[(t >= time(9, 30)) & (t < time(16, 0))]
+    dts = m.index.date
+    m = m[(dts == prev) | ((dts == today) & (m.index < upto))]
+    if len(m) < 50:
+        raise RuntimeError(f"only {len(m)} minutes of data")
+    w = VP_BUCKET * float(m[m.index.date == today]["close"].iloc[0])
+    lo = float(m["close"].min())
+    k = ((m["close"] - lo) // w).astype(int)
+    vol = m["volume"].groupby(k).sum().reindex(range(int(k.max()) + 1), fill_value=0.0)
+    med = float(vol[vol > 0].median())
+    e = float(plan["entry"]); risk = abs(e - float(plan["stop"]))
+    a, b = (e, e + risk) if plan["side"] == "long" else (e - risk, e)
+    seg = [float(vol.iloc[i]) if 0 <= i < len(vol) else 0.0 for i in range(int((a - lo) // w), int((b - lo) // w) + 1)]
+    return "thin" if sum(seg) / len(seg) < med else "thick"
+
+
 def now_ny():
     return datetime.now(NY)
 
@@ -319,15 +384,21 @@ def main():
     ap.add_argument("--no-wait", action="store_true",
                     help="exit after the entry window instead of waiting to close at 3:55")
     ap.add_argument("--flatten-only", action="store_true",
-                    help="just close any open positions in these symbols (3:40-4:00 PM ET only)")
+                    help="just close any open positions in these symbols (last 20 min before the close only)")
     args = ap.parse_args()
 
     trading, data = connect()
 
     if args.flatten_only:
-        t = now_ny().time()
-        if not (time(15, 40) <= t < time(16, 0)) or not trading.get_clock().is_open:
-            print(f"Not flatten time ({t:%H:%M} ET) or market closed - nothing to do.")
+        # Flatten only in the last 20 minutes before today's close. Works on
+        # early-close days too (1:00 PM ET): cron-job.org can call this at both
+        # 3:54 PM ET and 12:52 PM ET, and only the one near the real close acts.
+        clock = trading.get_clock()
+        now = now_ny()
+        mins_left = (clock.next_close.astimezone(NY) - now).total_seconds() / 60
+        if not clock.is_open or not (0 < mins_left <= 20):
+            print(f"Not flatten time ({now:%H:%M} ET, {mins_left:.0f} min to the close) "
+                  "or market closed - nothing to do.")
             return
         flatten(trading, set(args.symbols))
         log("flatten_check", note=f"paper equity ${float(trading.get_account().equity):,.2f}")
@@ -379,6 +450,20 @@ def main():
                 log("skip", sym, **_p(plan), note="risk too big for 1 share")
                 traded.add(sym)
                 continue
+            try:
+                tag = volume_tag(trading, data, sym, today, plan, bar_end)
+            except Exception as e:  # noqa: BLE001
+                tag = "unknown"; print(f"  (volume tag failed: {str(e)[:120]})")
+            log("volume_tag", sym, side=plan["side"], entry=plan["entry"], stop=plan["stop"],
+                note=f"{tag} ahead")
+            if sym == "QQQ":
+                ct = (bar_end - timedelta(hours=1)).strftime("%-I:%M")
+                verdict = {"thin": "THIN ahead -> take it on Tradeify",
+                           "thick": "THICK ahead -> skip it on Tradeify",
+                           "unknown": "volume check failed -> your call (plain ORB says take it)"}[tag]
+                notify(f"ORB {plan['side'].upper()} - QQQ closed {plan['close']} at {ct} CT "
+                       f"(range {plan['or_low']}-{plan['or_high']}). {verdict}.",
+                       title="ORB signal", high=True)
             if args.dry_run:
                 log("SIGNAL_dry_run", sym, **plan)
             else:
