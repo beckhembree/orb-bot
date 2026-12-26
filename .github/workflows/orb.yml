@@ -35,15 +35,30 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}      # phone alert for each ORB signal
         run: |
+          git config user.name "orb-bot"
+          git config user.email "orb-bot@users.noreply.github.com"
+          # Saves the log to the repo if it changed (so the iPhone widget sees each check).
+          save() {
+            git add orb_live_log.csv 2>/dev/null || true
+            git commit -q -m "bot log $(date -u +%F)" || return 0
+            git pull -q --rebase --autostash || true
+            git push -q || true
+          }
           MODE="${{ github.event.inputs.mode }}"
+          STATUS=0
           if [ "$MODE" = "live" ]; then
-            python orb_bot.py --no-wait
+            ( while sleep 120; do save; done ) &   # save every 2 minutes while the bot runs
+            SAVER=$!
+            python orb_bot.py --no-wait || STATUS=$?
+            kill $SAVER 2>/dev/null || true
           elif [ "$MODE" = "flatten" ]; then
-            python orb_bot.py --flatten-only
+            python orb_bot.py --flatten-only || STATUS=$?
           else
-            python orb_bot.py --dry-run --no-wait
+            python orb_bot.py --dry-run --no-wait || STATUS=$?
           fi
+          exit $STATUS
 
       - name: Save the log
         if: always()
@@ -52,5 +67,5 @@ jobs:
           git config user.email "orb-bot@users.noreply.github.com"
           git add orb_live_log.csv 2>/dev/null || true
           git commit -m "bot log $(date -u +%F)" || true
-          git pull --rebase || true
+          git pull --rebase --autostash || true
           git push || true
