@@ -68,3 +68,8 @@ time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,o
 2026-12-24 10:15:27,done,,,,,,,,,,,,,no more entries today
 2026-12-28 10:00:20,no_trade,SPY,,735.95,735.67,737.3,734.79,,,,,,,inside range
 2026-12-28 10:00:20,no_trade,QQQ,,674.79,674.24,676.11,672.2,,,,,,,inside range
+2026-12-28 10:15:21,volume_tag,SPY,long,,,,,737.54,735.9,,,,,thick ahead
+2026-12-28 10:15:21,volume_tag,QQQ,long,,,,,676.91,674.0,,,,,thin ahead
+2026-12-28 10:15:22,ENTERED,SPY,long,737.54,735.83,737.3,734.79,737.54,735.9,740.83,12,737.5,f0c09bb8-6b91-4eef-88d1-3354943822f4,limit 737.59
+2026-12-28 10:15:28,ENTERED,QQQ,long,676.91,674.46,676.11,672.2,676.91,674.0,682.72,7,676.931429,74041a9c-afc3-4bc0-8b82-8c26cdf4a89f,limit 676.96
+2026-12-28 10:15:28,done,,,,,,,,,,,,,no more entries today
