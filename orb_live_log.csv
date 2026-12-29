@@ -82,3 +82,4 @@ time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,o
 2026-12-29 10:30:20,no_trade,QQQ,,678.63,678.01,679.31,676.46,,,,,,,inside range
 2026-12-29 10:45:20,no_trade,QQQ,,678.8,678.17,679.31,676.46,,,,,,,inside range
 2026-12-29 11:00:20,no_trade,QQQ,,677.84,678.14,679.31,676.46,,,,,,,inside range
+2026-12-29 11:15:20,no_trade,QQQ,,677.3,678.06,679.31,676.46,,,,,,,inside range
