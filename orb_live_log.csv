@@ -74,3 +74,5 @@ time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,o
 2026-12-28 10:15:28,ENTERED,QQQ,long,676.91,674.46,676.11,672.2,676.91,674.0,682.72,7,676.931429,74041a9c-afc3-4bc0-8b82-8c26cdf4a89f,limit 676.96
 2026-12-28 10:15:28,done,,,,,,,,,,,,,no more entries today
 2026-12-28 15:54:39,flatten_check,,,,,,,,,,,,,"paper equity $100,087.54"
+2026-12-29 10:00:20,no_trade,SPY,,738.35,738.15,738.63,737.64,,,,,,,inside range
+2026-12-29 10:00:20,no_trade,QQQ,,678.68,678.04,679.31,676.46,,,,,,,inside range
