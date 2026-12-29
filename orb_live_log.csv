@@ -79,3 +79,4 @@ time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,o
 2026-12-29 10:15:20,volume_tag,SPY,short,,,,,736.95,738.28,,,,,thin ahead
 2026-12-29 10:15:20,no_trade,QQQ,,677.55,678.0,679.31,676.46,,,,,,,inside range
 2026-12-29 10:15:25,ENTERED,SPY,short,736.95,738.02,738.63,737.64,736.95,738.28,734.28,15,736.984667,c7c0e836-8e11-47df-8a04-954f99a88432,limit 736.9
+2026-12-29 10:30:20,no_trade,QQQ,,678.63,678.01,679.31,676.46,,,,,,,inside range
