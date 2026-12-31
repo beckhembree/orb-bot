@@ -108,3 +108,5 @@ time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,o
 2026-12-31 10:35:06,ENTERED,SPY,short,725.2,726.24,729.16,725.26,725.2,727.36,720.88,3,725.183333,8e23f7d1-58d8-4e7d-baa6-8619339d33b8,"partial fill, limit 725.15"
 2026-12-31 10:35:11,ENTERED,QQQ,short,664.42,665.88,669.18,664.69,664.42,667.08,659.09,8,662.93,bc2833cd-dd36-42e7-8f70-bc7f946c5374,limit 664.37 didn't fill in 5 min - entered at market
 2026-12-31 10:35:11,done,,,,,,,,,,,,,no more entries today
+2026-12-31 15:54:24,closed_at_end,SPY,,,,,,,,,,,,"qty -3, unrealized $8.979999"
+2026-12-31 15:54:24,flatten_check,,,,,,,,,,,,,"paper equity $100,188.73"
