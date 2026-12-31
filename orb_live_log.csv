@@ -101,3 +101,5 @@ time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,o
 2026-12-30 15:54:27,flatten_check,,,,,,,,,,,,,"paper equity $100,149.42"
 2026-12-31 10:00:20,no_trade,SPY,,727.29,726.34,729.16,725.26,,,,,,,inside range
 2026-12-31 10:00:20,no_trade,QQQ,,667.48,666.01,669.18,664.69,,,,,,,inside range
+2026-12-31 10:15:20,no_trade,SPY,,726.64,726.49,729.16,725.26,,,,,,,inside range
+2026-12-31 10:15:20,no_trade,QQQ,,665.8,666.07,669.18,664.69,,,,,,,inside range
