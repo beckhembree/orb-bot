@@ -36,3 +36,4 @@ time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,o
 2026-12-31 10:00:34,no_trade,QQQ,,667.48,666.01,671.62,665.18,,,,,,,check 10:00 ET | noise 0.47% | open 668.31 prevclose 668.49 | pos 0
 2026-12-31 11:00:43,go_short,QQQ,short,662.0,664.97,672.62,664.18,,,,82,,fa0e4481-6d07-452e-9457-d984ab4da3cd,check 11:00 ET | noise 0.62% | open 668.31 prevclose 668.49 | pos 0
 2026-12-31 12:00:41,hold,QQQ,,659.72,663.49,673.02,663.78,,,,,,,check 12:00 ET | noise 0.68% | open 668.31 prevclose 668.49 | pos -82
+2026-12-31 13:00:37,hold,QQQ,,659.2,662.55,673.62,663.19,,,,,,,check 13:00 ET | noise 0.77% | open 668.31 prevclose 668.49 | pos -82
