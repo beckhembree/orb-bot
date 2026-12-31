@@ -33,3 +33,4 @@ time,event,symbol,side,close,vwap,or_high,or_low,entry,stop,target,shares,fill,o
 2026-12-30 14:00:41,hold,QQQ,,668.01,672.41,682.67,670.6,,,,,,,check 14:00 ET | noise 0.85% | open 676.37 prevclose 676.90 | pos -82
 2026-12-30 15:00:48,hold,QQQ,,667.58,671.28,682.89,670.38,,,,,,,check 15:00 ET | noise 0.89% | open 676.37 prevclose 676.90 | pos -82
 2026-12-30 15:55:44,flatten,QQQ,,,,,,,,,,,,"2:55 CT flatten | paper equity $100,280.74"
+2026-12-31 10:00:34,no_trade,QQQ,,667.48,666.01,671.62,665.18,,,,,,,check 10:00 ET | noise 0.47% | open 668.31 prevclose 668.49 | pos 0
