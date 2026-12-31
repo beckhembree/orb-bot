@@ -92,6 +92,34 @@ def notify(msg, title="ORB bot", high=False):
 # The paper bot still takes every trade; the tag is logged and sent as an alert.
 VP_BUCKET = 0.0005      # bucket width = 0.05% of today's first price
 
+# ------------------------------------------------- strong-candle tag (Dec 31, 2026 test)
+# Backtest 2020-26 (1 MNQ): signals whose 15-min candle had a body of at least 60% of its
+# high-low range made more in both periods; weak-candle signals lost on average.
+# Same deal: the paper bot still takes every trade, the tag is only logged and sent.
+STRONG_BODY = 0.60
+
+
+def candle_tag(plan):
+    """('strong' or 'weak', body as a whole-number %), or ('unknown', None)."""
+    b = plan.get("body")
+    if b is None:
+        return "unknown", None
+    return ("strong" if b >= STRONG_BODY else "weak"), int(b * 100 + 1e-6)
+
+
+def tradeify_verdict(tag, candle, pct):
+    c = f"{candle.upper()} candle ({pct}% body)" if pct is not None else "candle check failed"
+    if tag == "thick":
+        return f"SKIP on Tradeify: THICK ahead, {c}"
+    if candle == "weak":
+        lead = "THIN ahead but" if tag == "thin" else "volume check failed,"
+        return f"SKIP on Tradeify: {lead} {c}"
+    if tag == "unknown":
+        return f"YOUR CALL: volume check failed, {c}"
+    if candle == "unknown":
+        return f"TAKE on Tradeify: THIN ahead ({c})"
+    return f"TAKE on Tradeify: THIN ahead + {c}"
+
 
 def prev_trading_day(trading, today):
     from alpaca.trading.requests import GetCalendarRequest
@@ -192,6 +220,10 @@ def check_signal(bars, bar_end):
     else:
         why = ("inside range" if orl <= c <= orh else "breakout but VWAP disagrees")
         return None, {**base, "note": why}
+
+    rng = float(bar["high"]) - float(bar["low"])
+    move = (c - float(bar["open"])) * (1 if side == "long" else -1)
+    base["body"] = move / rng if rng > 0 else None   # share of the candle that is body, in the trade's direction
 
     risk = abs(c - stop)
     shares = size_shares(risk)
@@ -454,13 +486,12 @@ def main():
                 tag = volume_tag(trading, data, sym, today, plan, bar_end)
             except Exception as e:  # noqa: BLE001
                 tag = "unknown"; print(f"  (volume tag failed: {str(e)[:120]})")
+            candle, pct = candle_tag(plan)
             log("volume_tag", sym, side=plan["side"], entry=plan["entry"], stop=plan["stop"],
-                note=f"{tag} ahead")
+                note=f"{tag} ahead, {candle} candle" + (f" {pct}%" if pct is not None else ""))
             if sym == "QQQ":
                 ct = (bar_end - timedelta(hours=1)).strftime("%-I:%M")
-                verdict = {"thin": "THIN ahead -> take it on Tradeify",
-                           "thick": "THICK ahead -> skip it on Tradeify",
-                           "unknown": "volume check failed -> your call (plain ORB says take it)"}[tag]
+                verdict = tradeify_verdict(tag, candle, pct)
                 notify(f"ORB {plan['side'].upper()} - QQQ closed {plan['close']} at {ct} CT "
                        f"(range {plan['or_low']}-{plan['or_high']}). {verdict}.",
                        title="ORB signal", high=True)
